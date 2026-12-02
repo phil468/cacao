@@ -4,6 +4,7 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\PromotionResource\Pages;
 use App\Models\Promotion;
+use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Textarea;
@@ -42,7 +43,7 @@ class PromotionResource extends PromotionAdminResource
 
     public static function table(Table $table): Table
     {
-        return $table->columns([TextColumn::make('name')->label('Nombre'), TextColumn::make('starts_at')->label('Inicio')->dateTime()->timezone('America/Lima'), TextColumn::make('ends_at')->label('Cierre')->dateTime()->timezone('America/Lima'), TextColumn::make('draw_at')->label('Sorteo')->dateTime()->timezone('America/Lima'), IconColumn::make('is_active')->label('Activa')->boolean()])->recordActions([EditAction::make()]);
+        return $table->columns([TextColumn::make('name')->label('Nombre'), TextColumn::make('starts_at')->label('Inicio')->dateTime()->timezone('America/Lima'), TextColumn::make('ends_at')->label('Cierre')->dateTime()->timezone('America/Lima'), TextColumn::make('draw_at')->label('Sorteo')->dateTime()->timezone('America/Lima'), IconColumn::make('is_active')->label('Activa')->boolean()])->recordActions([EditAction::make(), Action::make('draw')->label('Portal del sorteo')->icon('heroicon-o-sparkles')->url(fn (Promotion $record): string => route('promo.draw.control', $record))->visible(fn (): bool => auth()->user()?->can('promotions.manage') ?? false)]);
     }
 
     public static function getPages(): array

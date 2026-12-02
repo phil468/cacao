@@ -16,7 +16,7 @@ class PromotionRegistrationService
     {
         return DB::transaction(function () use ($promotion, $value, $identity, $sessionParticipantId): PromoCode {
             $current = Promotion::whereKey($promotion->id)->lockForUpdate()->firstOrFail();
-            if (! $current->acceptsRegistrations()) {
+            if (! $current->acceptsRegistrations() || DB::table('promotion_draws')->where('promotion_id', $current->id)->exists()) {
                 throw ValidationException::withMessages(['code' => 'La promoción no está disponible para registros en este momento.']);
             }
             $code = PromoCode::where('code', strtoupper(trim($value)))->where('promotion_id', $current->id)->lockForUpdate()->first();

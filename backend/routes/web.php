@@ -21,6 +21,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Route;
 
 require __DIR__.'/pos.php';
+require __DIR__.'/promotion-draw.php';
 
 Route::get('/', fn () => config('pos.domain') && request()->getHost() === config('pos.domain') ? redirect('/pos') : view('home', [
     'featured' => Product::where(['is_active' => true, 'is_featured' => true])->with('variants', 'images')->take(8)->get(),

@@ -18,6 +18,9 @@ class SecurityHeaders
             $response->headers->set('Cache-Control', 'private, no-store');
             $response->headers->set('Referrer-Policy', 'no-referrer');
         }
+        if ($request->routeIs('promo.draw.*')) {
+            $response->headers->set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+        }
         $camera = $request->is('admin/promo-codes', 'pos', 'pos/*') ? '(self)' : '()';
         if ($request->is('pos', 'pos/*')) {
             $response->headers->set('Cache-Control', 'private, no-store');
