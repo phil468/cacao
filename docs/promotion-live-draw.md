@@ -15,6 +15,16 @@ The draw portal is part of the existing Laravel application. It does not stream 
 7. Set a countdown between 3 and 60 seconds (default 10), confirm the real operation and draw the third prize. Wait for its reveal before drawing the second, then the first.
 8. Contact winners through the existing private participant records. Public display does not establish entitlement: verify the winner's identity with their document before handing over the prize. No document uploads or automatic messages are introduced.
 
+## Simulation Mode
+
+**Iniciar simulación** creates a separate rehearsal in every environment, including production. It does not freeze the real list, block registrations, modify exclusions or award real prizes. If a definitive real list exists, it copies its masked ticket snapshot; otherwise it copies currently eligible, non-excluded tickets. At least three tickets are required. Rehearsals may run before the official draw date.
+
+Both the rehearsal control and its broadcast view visibly say **SIMULACIÓN / SIN PREMIOS REALES**. The broadcast banner is not removable through presentation controls. The official real broadcast has no simulation banner. Rehearsals do not offer an unmarked or silent simulation mode.
+
+**Reiniciar simulación desde cero** requires confirmation and a reason. It archives the old rehearsal, retains all its results and creates a new rehearsal URL with no selected prizes. The old public URL becomes an archived notice and cannot reveal another pending result. The operator must open the new rehearsal screen after a restart. Private history retains previous rehearsals; only the latest 20 links are shown on the control page.
+
+Real draws cannot be reset through simulation endpoints. Restart parameters must identify a simulation in the same campaign. Duplicate submissions/restarts are idempotent and do not create additional replacement rounds. Rehearsal results are stored only in `promotion_draw_simulations`, not in real result tables.
+
 ## Participant Download
 
 The private review section includes **Descargar participantes (CSV)**. The UTF-8 file has exactly three columns: ticket, protected name (first name only), and protected phone (six asterisks and three final digits). Each included ticket has its own row. Exclusions, reasons, email and full identity are never exported. Spreadsheet formula prefixes in participant-supplied text are escaped.

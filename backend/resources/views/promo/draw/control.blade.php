@@ -6,6 +6,15 @@
  <header><a href="{{ url('/admin/promotions') }}">Volver a promociones</a><p class="eyebrow">CACAO DEL PERÚ · CONTROL PRIVADO</p><h1>{{ $promotion->name }}</h1><p class="private-warning">No compartas esta pantalla. Comparte únicamente la vista de transmisión.</p></header>
  @if(session('status'))<p class="notice" role="status">{{ session('status') }}</p>@endif
  @if($errors->any())<div class="error" role="alert"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
+ <section class="control-card"><h2>Ensayar sin afectar el sorteo real</h2><p>La simulación tiene su propia pantalla y puede reiniciarse. Usa los tickets incluidos con los datos protegidos. No cambia registros, exclusiones, lista definitiva ni ganadores reales.</p>
+  <form method="post" action="{{ route('promo.draw.control.simulation.start', $promotion) }}" data-confirm="¿Crear una simulación separada? No entregará premios ni modificará el sorteo real.">@csrf
+   <input type="hidden" name="submission_id" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
+   <label>Motivo del ensayo<input name="reason" minlength="5" maxlength="1000" required placeholder="Ej.: probar transmisión y cuenta regresiva"></label>
+   <label class="check"><input type="checkbox" name="confirmed" value="1" required> Entiendo que es una simulación, sin premios reales.</label><button>Iniciar simulación</button>
+  </form>
+  @if(count($simulations ?? []))<details><summary>Historial de simulaciones (últimas 20)</summary>@foreach($simulations as $trial)<p><a href="{{ route('promo.draw.control.simulation', [$promotion, $trial->public_id]) }}">Ensayo #{{ $trial->id }} · {{ $trial->created_at }} · {{ $trial->archived_at ? 'Archivado' : 'Activo' }}</a></p>@endforeach</details>@endif
+ </section>
+ <h2>Sorteo real — no se reinicia</h2>
  <div class="control-grid">
  <section class="control-card"><h2>La mecánica</h2><ol><li>3.er premio: Café molido + prensa francesa.</li><li>2.º premio: Polvo de cacao + café molido.</li><li>1.er premio: Caja de 10 chocolates Miskicha.</li></ol><p>Cada ticket tiene una oportunidad. No hay suplentes. El ticket ganador no vuelve a participar; los otros tickets de la misma persona sí.</p><p>Primero revisa las exclusiones, luego confirma la lista definitiva. La selección usa aleatoriedad segura en el servidor. La animación no elige al ganador.</p><p>Cierre de registros: {{ $promotion->ends_at?->format('d/m/Y H:i:s') ?? 'Sin configurar' }} · Sorteo: {{ $promotion->draw_at?->format('d/m/Y H:i:s') ?? 'Sin configurar' }} (hora de Perú).</p></section>
  <section class="control-card">

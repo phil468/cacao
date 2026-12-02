@@ -1,9 +1,12 @@
 import '../css/promotion-draw.css';
+import '../css/promotion-simulation.css';
 
 // Never choose winners here. Only the server may select and reveal a result.
+let controlSubmission = false;
 for (const form of document.querySelectorAll('form[data-confirm]')) {
     form.addEventListener('submit', event => {
         if (!window.confirm(form.dataset.confirm)) { event.preventDefault(); return; }
+        controlSubmission = true;
         for (const button of form.querySelectorAll('button')) button.disabled = true;
     });
 }
@@ -16,12 +19,14 @@ const control = document.querySelector('[data-draw-control]');
 if (control) {
     let checking = false;
     setInterval(async () => {
-        if (checking) return;
+        if (checking || controlSubmission) return;
         checking = true;
         try {
             const response = await fetch(control.dataset.stateUrl, {cache:'no-store', headers:{Accept:'application/json'}});
             if (!response.ok) throw new Error('state');
             const state = await response.json();
+            if (controlSubmission) return;
+            if (state.archived) { window.location.reload(); return; }
             const key = `${state.results.length}:${state.pending?.rank ?? 'none'}`;
             if (key !== control.dataset.stateKey) window.location.reload();
         } catch { /* A failed poll never retries a draw mutation. */ }
@@ -78,13 +83,24 @@ if (stage) {
         } finally { fetching = false; }
     }
     function renderFrame(now) {
-        if (state?.pending) {
+        if (state?.archived) {
+            frameMode = 'archived';
+            arena.classList.remove('drawing', 'revealed');
+            element('winner').hidden = true; element('countdown-dial').hidden = true; element('animation-label').hidden = true;
+            element('confetti').replaceChildren();
+            setText('stage-kicker', 'ENSAYO SIN PREMIOS REALES');
+            setText('stage-title', 'Simulación archivada');
+            setText('stage-prize', 'Abre la pantalla del nuevo ensayo desde el control privado.');
+            setText('ticket', '✦ ✦ ✦ ✦ ✦ ✦');
+            setText('stage-status', 'Este ensayo terminó. Sus resultados no son ganadores reales.');
+            element('simulation-banner').textContent = 'SIMULACIÓN ARCHIVADA · ENSAYO SIN PREMIOS REALES';
+        } else if (state?.pending) {
             const rank = state.pending.rank;
             const remaining = Math.max(0, Math.ceil((Date.parse(state.pending.reveal_at) - (serverTime + now - synchronizedAt))/1000));
             if (frameMode !== `pending:${rank}`) {
                 frameMode = `pending:${rank}`;
                 arena.classList.remove('revealed'); arena.classList.add('drawing');
-                setText('stage-kicker', 'EL GRAN MOMENTO ESTÁ POR LLEGAR');
+                setText('stage-kicker', state.simulation ? 'SIMULACIÓN · ENSAYO SIN PREMIOS REALES' : 'EL GRAN MOMENTO ESTÁ POR LLEGAR');
                 setText('stage-title', `${rank}.º premio`);
                 setText('stage-prize', state.prizes[rank]);
                 element('winner').hidden = true;
@@ -105,8 +121,8 @@ if (stage) {
                 lastWinner = winner.ticket; frameMode = `winner:${winner.rank}`;
                 arena.classList.remove('drawing'); arena.classList.add('revealed');
                 element('countdown-dial').hidden = true; element('animation-label').hidden = true;
-                setText('stage-kicker', 'UN TICKET. UNA HISTORIA PARA CELEBRAR.');
-                setText('stage-title', `¡Ganador del ${winner.rank}.º premio!`);
+                setText('stage-kicker', state.simulation ? 'RESULTADO DE ENSAYO · SIN PREMIO REAL' : 'UN TICKET. UNA HISTORIA PARA CELEBRAR.');
+                setText('stage-title', state.simulation ? `Ensayo del ${winner.rank}.º premio` : `¡Ganador del ${winner.rank}.º premio!`);
                 setText('stage-prize', winner.prize);
                 setText('ticket', winner.ticket);
                 setText('winner-name', winner.first_name);
@@ -114,7 +130,11 @@ if (stage) {
                 element('winner').hidden = false;
                 if (!initialLoad) celebrate();
             }
-            setText('stage-status', state.next_rank ? `Próximo: ${state.next_rank}.º premio · Esperando la indicación del organizador` : 'Gracias por celebrar con Cacao del Perú. ¡Felicitaciones a nuestros ganadores!');
+            setText('stage-status', state.next_rank ? `Próximo: ${state.next_rank}.º premio · Esperando la indicación del organizador` : (state.simulation ? 'Simulación finalizada. No hay premios ni ganadores reales.' : 'Gracias por celebrar con Cacao del Perú. ¡Felicitaciones a nuestros ganadores!'));
+        } else if (state?.simulation) {
+            setText('stage-kicker', 'SIMULACIÓN · ENSAYO SIN PREMIOS REALES');
+            setText('stage-title', 'Probemos este gran momento');
+            setText('stage-status', 'Esperando el inicio del ensayo del tercer premio');
         }
         if (lastSuccess && now-lastSuccess > 10000) element('connection').textContent = 'Conexión interrumpida · esperando actualización';
         requestAnimationFrame(renderFrame);

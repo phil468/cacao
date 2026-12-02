@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Promotion;
 use App\Services\Promotions\PromotionDrawService;
+use App\Services\Promotions\PromotionDrawSimulationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -14,7 +15,8 @@ class PromotionDrawController extends Controller
 {
     public function control(Promotion $promotion, Request $request, PromotionDrawService $service): View
     {
-        return view('promo.draw.control', $service->control($promotion, $request->user()));
+        return view('promo.draw.control', [...$service->control($promotion, $request->user()),
+            'simulations' => app(PromotionDrawSimulationService::class)->history($promotion, $request->user())]);
     }
 
     public function participants(Promotion $promotion, Request $request, PromotionDrawService $service): StreamedResponse

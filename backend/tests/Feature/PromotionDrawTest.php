@@ -6,8 +6,10 @@ use App\Models\Promotion;
 use App\Models\PromotionAuditLog;
 use App\Models\User;
 use App\Services\Promotions\PromotionDrawService;
+use App\Services\Promotions\PromotionDrawSimulationService;
 use App\Services\Promotions\PromotionRegistrationService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Models\Permission;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -190,4 +192,110 @@ it('restricts participant downloads to active managers and neutralizes spreadshe
     expect($csv)->toContain("'=1+1")->not->toContain('Apellido');
     $this->admin->update(['is_active' => false]);
     $this->get($url)->assertForbidden();
+});
+
+it('starts an independent labeled simulation without freezing or closing real registrations', function () {
+    $this->promotion->update(['is_active' => true, 'ends_at' => now()->addDay(), 'draw_at' => now()->addDays(2)]);
+    $this->drawService->exclude($this->promotion, $this->admin, $this->testPerson->id, true, 'Registro de prueba');
+    $service = app(PromotionDrawSimulationService::class);
+    $publicId = $service->start($this->promotion, $this->admin, 'Ensayo antes del evento', (string) Str::uuid());
+    $state = $service->publicState($publicId);
+    expect($state['simulation'])->toBeTrue()->and($state['next_rank'])->toBe(3)->and($state['entry_count'])->toBe(4);
+    expect(json_encode($state))->not->toContain('TEST22')->not->toContain('Apellido')->not->toContain('@example.test');
+    expect(DB::table('promotion_draws')->count())->toBe(0)->and(DB::table('promotion_draw_results')->count())->toBe(0);
+    PromoCode::create(['promotion_id' => $this->promotion->id, 'code' => 'NEW222', 'status' => 'available', 'activation_mode' => 'courtesy', 'activated_at' => now(), 'generated_at' => now()]);
+    app(PromotionRegistrationService::class)->register($this->promotion, 'NEW222', [], $this->person->id);
+    expect(PromoCode::where('code', 'NEW222')->value('status'))->toBe('registered');
+    $this->get(route('promo.draw.simulation.show', $publicId))->assertOk()->assertSee('data-simulation-banner', false)->assertSee('ENSAYO SIN PREMIOS REALES')->assertDontSee('Nos comunicaremos contigo');
+});
+
+it('allows simulations in production without changing real results or participant records', function () {
+    $realId = $this->drawService->freeze($this->promotion, $this->admin);
+    $this->drawService->select($this->promotion, $this->admin, 3, 3);
+    $before = [];
+    foreach (['promotions', 'promo_participants', 'promo_codes', 'promotion_draws', 'promotion_draw_entries', 'promotion_draw_results', 'promotion_draw_exclusions'] as $table) {
+        $before[$table] = DB::table($table)->orderBy('id')->get()->toJson();
+    }
+    $this->app->instance('env', 'production');
+    $service = app(PromotionDrawSimulationService::class);
+    $simulation = $service->start($this->promotion, $this->admin, 'Ensayo en producción', (string) Str::uuid());
+    foreach ([3, 2, 1] as $rank) {
+        $service->select($this->promotion, $this->admin, $simulation, $rank, 3);
+        $this->travel(4)->seconds();
+    }
+    foreach ($before as $table => $snapshot) {
+        expect(DB::table($table)->orderBy('id')->get()->toJson())->toBe($snapshot);
+    }
+    expect($this->drawService->publicState($realId)['results'])->toHaveCount(1);
+    $this->app->instance('env', 'testing');
+    $this->get(route('promo.draw.show', $realId))->assertOk()->assertDontSee('data-simulation-banner', false);
+});
+
+it('archives a completed simulation and starts a fresh pool without erasing history', function () {
+    $service = app(PromotionDrawSimulationService::class);
+    $id = $service->start($this->promotion, $this->admin, 'Primer ensayo', (string) Str::uuid());
+    foreach ([3, 2, 1] as $rank) {
+        $service->select($this->promotion, $this->admin, $id, $rank, 3);
+        $this->travel(4)->seconds();
+    }
+    $before = DB::table('promotion_draw_simulations')->where('public_id', $id)->value('results');
+    $state = $service->publicState($id);
+    expect(array_unique(array_column($state['results'], 'ticket')))->toHaveCount(3);
+    $submission = (string) Str::uuid();
+    $next = $service->start($this->promotion, $this->admin, 'Segundo ensayo', $submission, $id);
+    expect($service->start($this->promotion, $this->admin, 'Segundo ensayo', $submission, $id))->toBe($next);
+    expect($service->start($this->promotion, $this->admin, 'Reintento de reinicio', (string) Str::uuid(), $id))->toBe($next);
+    expect(DB::table('promotion_draw_simulations')->count())->toBe(2)
+        ->and(DB::table('promotion_draw_simulations')->where('public_id', $id)->value('results'))->toBe($before)
+        ->and($service->publicState($next)['results'])->toBe([])->and($service->publicState($next)['next_rank'])->toBe(3)
+        ->and($service->publicState($next)['entry_count'])->toBe(5)->and($service->publicState($id)['archived'])->toBeTrue()
+        ->and($service->publicState($id)['results'])->toBe([])->and($service->publicState($id)['participants'])->toBe([]);
+    expect(fn () => $service->select($this->promotion, $this->admin, $id, 1, 3))->toThrow(HttpException::class);
+    expect(DB::table('promotion_draws')->count())->toBe(0);
+});
+
+it('keeps simulated countdowns and selection retries idempotent and ordered', function () {
+    $service = app(PromotionDrawSimulationService::class);
+    $submission = (string) Str::uuid();
+    $id = $service->start($this->promotion, $this->admin, 'Ensayo de cuenta regresiva', $submission);
+    expect($service->start($this->promotion, $this->admin, 'Ensayo de cuenta regresiva', $submission))->toBe($id);
+    expect(fn () => $service->start($this->promotion, $this->admin, 'Motivo diferente', $submission))->toThrow(HttpException::class);
+    expect(fn () => $service->select($this->promotion, $this->admin, $id, 1, 3))->toThrow(ValidationException::class);
+    $service->select($this->promotion, $this->admin, $id, 3, 10);
+    $service->select($this->promotion, $this->admin, $id, 3, 10);
+    expect(json_decode(DB::table('promotion_draw_simulations')->value('results'), true))->toHaveCount(1);
+    $state = $service->publicState($id);
+    expect($state['results'])->toBe([])->and($state['pending'])->not->toHaveKey('ticket');
+    expect(fn () => $service->select($this->promotion, $this->admin, $id, 2, 3))->toThrow(ValidationException::class);
+    $this->travel(11)->seconds();
+    expect($service->publicState($id)['results'])->toHaveCount(1);
+    $service->select($this->promotion, $this->admin, $id, 2, 30);
+    $next = $service->start($this->promotion, $this->admin, 'Reiniciar antes del final', (string) Str::uuid(), $id);
+    expect($next)->not->toBe($id)->and($service->publicState($next)['results'])->toBe([])
+        ->and($service->publicState($id)['pending'])->toBeNull();
+});
+
+it('never accepts a real draw identifier as a simulation to reset or select', function () {
+    $realId = $this->drawService->freeze($this->promotion, $this->admin);
+    $service = app(PromotionDrawSimulationService::class);
+    expect(fn () => $service->start($this->promotion, $this->admin, 'Intento con sorteo real', (string) Str::uuid(), $realId))->toThrow(HttpException::class);
+    expect(fn () => $service->select($this->promotion, $this->admin, $realId, 3, 3))->toThrow(HttpException::class);
+    expect(DB::table('promotion_draw_simulations')->count())->toBe(0)->and(DB::table('promotion_draws')->count())->toBe(1);
+});
+
+it('requires confirmation and active managers for simulation actions and scopes them to the campaign', function () {
+    $url = route('promo.draw.control.simulation.start', $this->promotion);
+    $this->post($url)->assertRedirect();
+    $this->actingAs($this->admin)->post($url, ['reason' => 'Ensayo de transmisión', 'submission_id' => (string) Str::uuid()])->assertSessionHasErrors('confirmed');
+    $this->from(route('promo.draw.control', $this->promotion))->post($url, ['reason' => 'Ensayo de transmisión', 'submission_id' => (string) Str::uuid(), 'confirmed' => 1])->assertRedirect();
+    $id = DB::table('promotion_draw_simulations')->value('public_id');
+    $this->get(route('promo.draw.control.simulation', [$this->promotion, $id]))->assertOk()->assertSee('Reiniciar simulación desde cero');
+    $other = Promotion::create(['name' => 'Other', 'slug' => 'simulation-other', 'minimum_amount' => 2000, 'amount_per_code' => 2000]);
+    $this->get(route('promo.draw.control.simulation', [$other, $id]))->assertNotFound();
+    $this->post(route('promo.draw.control.simulation.select', [$this->promotion, $id]), ['rank' => 3, 'seconds' => 3, 'confirmed' => 1])->assertRedirect();
+    $this->post(route('promo.draw.control.simulation.restart', [$this->promotion, $id]), ['reason' => 'Nuevo ensayo HTTP', 'submission_id' => (string) Str::uuid(), 'confirmed' => 1])->assertRedirect();
+    expect(DB::table('promotion_draw_simulations')->count())->toBe(2);
+    $this->admin->update(['is_active' => false]);
+    $this->get(route('promo.draw.control.simulation', [$this->promotion, $id]))->assertForbidden();
+    expect(DB::table('promotion_draw_results')->count())->toBe(0);
 });

@@ -1,0 +1,15 @@
+.simulation-banner {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    padding: 14px 20px;
+    margin-bottom: 22px;
+    border: 2px solid #ffe5a3;
+    border-radius: 12px;
+    background: #f2c568;
+    color: #25170d;
+    text-align: center;
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: .08em;
+}
