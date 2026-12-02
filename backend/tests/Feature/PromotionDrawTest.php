@@ -299,3 +299,9 @@ it('requires confirmation and active managers for simulation actions and scopes 
     $this->get(route('promo.draw.control.simulation', [$this->promotion, $id]))->assertForbidden();
     expect(DB::table('promotion_draw_results')->count())->toBe(0);
 });
+
+it('compiles all production routes without duplicate draw route names', function () {
+    $compiled = app('router')->getRoutes()->compile();
+    expect($compiled)->toHaveKeys(['compiled', 'attributes']);
+    expect(route('promo.draw.control', $this->promotion))->toEndWith('/promo/sorteo/control/'.$this->promotion->id);
+});

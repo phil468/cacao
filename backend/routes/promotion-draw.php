@@ -11,7 +11,7 @@ Route::prefix('promo/sorteo/control/{promotion}')->name('promo.draw.control')->m
     Route::get('/simulacion/{publicId}', [PromotionDrawSimulationController::class, 'control'])->whereUuid('publicId')->name('.simulation');
     Route::post('/simulacion/{publicId}/reiniciar', [PromotionDrawSimulationController::class, 'restart'])->whereUuid('publicId')->middleware('throttle:10,1,draw-simulation-reset:')->name('.simulation.restart');
     Route::post('/simulacion/{publicId}/sortear', [PromotionDrawSimulationController::class, 'select'])->whereUuid('publicId')->middleware('throttle:10,1,draw-simulation-select:')->name('.simulation.select');
-    Route::get('/simulacion/{publicId}/sortear', fn (Promotion $promotion, string $publicId) => redirect()->route('promo.draw.control.simulation', [$promotion, $publicId]))->whereUuid('publicId');
+    Route::get('/simulacion/{publicId}/sortear', fn (Promotion $promotion, string $publicId) => redirect()->route('promo.draw.control.simulation', [$promotion, $publicId]))->whereUuid('publicId')->name('.simulation.select.return');
     Route::get('/participantes.csv', [PromotionDrawController::class, 'participants'])->middleware('throttle:30,1,draw-export:')->name('.participants');
     // Numeric limiters otherwise share the same signature across all routes.
     // Broadcast polling must never consume the budget for a prize mutation.
